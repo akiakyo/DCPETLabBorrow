@@ -1,0 +1,8 @@
+/* my account: photo row above the details form */
+.photo-section { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); max-width: 760px; padding-bottom: var(--space-5); margin-bottom: var(--space-5); border-bottom: 1px solid var(--line); }
+.avatar.avatar-xl { width: 96px; height: 96px; font-size: var(--text-xl); }
+.photo-actions { flex: 1 1 16rem; display: grid; gap: var(--space-2); }
+.photo-form { display: grid; gap: var(--space-1); }
+.photo-form input[type="file"] { padding: var(--space-2); }
+.photo-form .button-row { margin-top: var(--space-2); }
+.photo-actions .inline-form { justify-self: start; }

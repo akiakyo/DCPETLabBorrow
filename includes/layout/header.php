@@ -3,18 +3,20 @@ require_once __DIR__ . '/../icons.php';
 $me = current_user();
 $active_nav = $active_nav ?? '';
 $nav = [];
+$unread = 0;
 if ($me) {
+    sync_reminders((int) $me['id']);
+    $unread = unread_notifications((int) $me['id']);
     $nav[] = ['dashboard', 'dashboard.php', 'Dashboard', 'dashboard'];
     $nav[] = ['requests', 'requests.php', can('requests.view_all') ? 'Borrow Requests' : 'My Requests', 'requests'];
     $nav[] = ['new-request', 'requests.php?action=new', 'New Request', 'new'];
     $nav[] = ['equipment', 'equipment.php', 'Equipment', 'equipment'];
+    if (can('reports.view')) $nav[] = ['reports', 'reports.php', 'Reports', 'report'];
+    $nav[] = ['notifications', 'notifications.php', 'Notifications', 'bell'];
     if (can('users.manage')) $nav[] = ['users', 'users.php', 'Users', 'users'];
     if (can('activity.view')) $nav[] = ['activity', 'activity.php', 'Activity Log', 'activity'];
+    if (can('settings.manage')) $nav[] = ['settings', 'settings.php', 'Settings', 'settings'];
     $nav[] = ['account', 'account.php', 'My Account', 'account'];
-
-    // two initials for the avatar
-    $parts = preg_split('/\s+/', preg_replace('/^(Dr|Engr|Prof|Mr|Ms|Mrs)\.?\s+/i', '', $me['full_name']));
-    $initials = strtoupper(mb_substr($parts[0], 0, 1) . (count($parts) > 1 ? mb_substr(end($parts), 0, 1) : ''));
 }
 $flashIcons = ['success' => 'check', 'error' => 'danger', 'info' => 'info', 'warning' => 'danger'];
 ?><!DOCTYPE html>
@@ -29,6 +31,9 @@ $flashIcons = ['success' => 'check', 'error' => 'danger', 'info' => 'info', 'war
   <link rel="stylesheet" href="css/app/shell.css">
   <link rel="stylesheet" href="css/app/components.css">
   <link rel="stylesheet" href="css/app/pages.css">
+  <?php foreach ($page_styles ?? [] as $sheet): ?>
+  <link rel="stylesheet" href="css/app/<?= e($sheet) ?>.css">
+  <?php endforeach; ?>
 </head>
 <body>
   <a class="skip-link" href="#app">Skip to main content</a>
@@ -41,8 +46,11 @@ $flashIcons = ['success' => 'check', 'error' => 'danger', 'info' => 'info', 'war
 
     <?php if ($me): ?>
       <div class="session">
+        <a class="btn btn-tertiary bell" href="notifications.php" aria-label="Notifications<?= $unread ? ', ' . $unread . ' unread' : '' ?>">
+          <?= icon('bell') ?><?php if ($unread): ?><span class="bell-count" aria-hidden="true"><?= $unread > 99 ? '99+' : $unread ?></span><?php endif; ?>
+        </a>
         <a class="account-chip" href="account.php" title="My Account">
-          <span class="avatar avatar-<?= e($me['role']) ?>" aria-hidden="true"><?= e($initials) ?></span>
+          <?= avatar_html($me) ?>
           <span class="account-text">
             <span class="account-name"><?= e($me['full_name']) ?></span>
             <span class="account-role"><?= e(ROLE_LABELS[$me['role']]) ?></span>
@@ -68,12 +76,12 @@ $flashIcons = ['success' => 'check', 'error' => 'danger', 'info' => 'info', 'war
     <?php if ($me): ?>
       <nav class="sidenav" id="sidenav" aria-label="Primary">
         <div class="nav-user">
-          <span class="avatar avatar-<?= e($me['role']) ?>" aria-hidden="true"><?= e($initials) ?></span>
+          <?= avatar_html($me) ?>
           <span><span class="account-name"><?= e($me['full_name']) ?></span><span class="account-role"><?= e(ROLE_LABELS[$me['role']]) ?></span></span>
         </div>
         <ul>
           <?php foreach ($nav as [$key, $href, $label, $ic]): ?>
-            <li><a href="<?= e($href) ?>"<?= $key === $active_nav ? ' aria-current="page"' : '' ?>><?= icon($ic) ?><?= e($label) ?></a></li>
+            <li><a href="<?= e($href) ?>"<?= $key === $active_nav ? ' aria-current="page"' : '' ?>><?= icon($ic) ?><?= e($label) ?><?php if ($key === 'notifications' && $unread): ?><span class="nav-count"><?= $unread ?><span class="visually-hidden"> unread</span></span><?php endif; ?></a></li>
           <?php endforeach; ?>
         </ul>
       </nav>

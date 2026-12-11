@@ -134,10 +134,11 @@ function selected($a, $b): string
 }
 
 /* audit trail */
-function log_activity(string $action, string $entityType, ?int $entityId, string $summary, ?int $actorId = null): void
+function log_activity(string $action, string $entityType, ?int $entityId, string $summary, ?int $actorId = null): int
 {
     db_run(
         'INSERT INTO activity_log (user_id, action, entity_type, entity_id, summary) VALUES (?, ?, ?, ?, ?)',
-        [$actorId ?? $_SESSION['user_id'] ?? null, $action, $entityType, $entityId, $summary]
+        [$actorId ?? $_SESSION['user_id'] ?? null, $action, $entityType, $entityId, mb_substr($summary, 0, 255)]
     );
+    return (int) db()->lastInsertId();
 }

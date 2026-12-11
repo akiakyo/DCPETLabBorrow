@@ -1,6 +1,10 @@
 <?php
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/app-settings.php';
+require_once __DIR__ . '/audit.php';
+require_once __DIR__ . '/notifications.php';
+require_once __DIR__ . '/uploads.php';
 
 session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax']);
 session_name('labborrow');
@@ -11,11 +15,12 @@ const PERMISSIONS = [
     'super_admin' => [
         'dashboard.all', 'equipment.view', 'equipment.create', 'equipment.update', 'equipment.delete',
         'requests.view_all', 'requests.create_for_others', 'requests.update_any', 'requests.process', 'requests.delete_any',
-        'users.manage', 'activity.view',
+        'users.manage', 'activity.view', 'reports.view', 'equipment.archive', 'settings.manage',
     ],
     'admin' => [
         'dashboard.all', 'equipment.view', 'equipment.create', 'equipment.update',
         'requests.view_all', 'requests.create_for_others', 'requests.update_any', 'requests.process', 'requests.delete_any',
+        'reports.view',
     ],
     'user' => [
         'equipment.view',
@@ -29,7 +34,7 @@ function current_user(): ?array
     if ($user === false) {
         $user = null;
         if (!empty($_SESSION['user_id'])) {
-            $user = db_one('SELECT * FROM users WHERE id = ? AND is_active = 1', [$_SESSION['user_id']]);
+            $user = db_one('SELECT * FROM users WHERE id = ? AND is_active = 1 AND archived_at IS NULL', [$_SESSION['user_id']]);
             if (!$user) {
                 $_SESSION = [];
             }
@@ -82,6 +87,9 @@ function attempt_login(string $login, string $password): ?string
     $user = db_one('SELECT * FROM users WHERE email = ? OR school_id = ?', [$login, $login]);
     if (!$user || !password_verify($password, $user['password_hash'])) {
         return 'That email or ID and password don’t match.';
+    }
+    if ($user['archived_at']) {
+        return 'This account is archived. Please ask the lab office.';
     }
     if (!$user['is_active']) {
         return 'This account is deactivated. Please ask the lab office.';

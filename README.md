@@ -13,6 +13,8 @@ A database-driven web app for the DCPET laboratories. Students and faculty reque
 
 If your MySQL root account has a password, set it in `includes/config.php`.
 
+Already imported an older copy? Import `database/labborrow_db.sql` again. It drops and recreates `labborrow_db` with the new tables and demo records.
+
 ## Demo accounts
 
 All demo accounts use the password `password123`.
@@ -51,6 +53,25 @@ All the rules live in one place, the `PERMISSIONS` map in `includes/auth.php`. E
 | Accounts (`users.php`, `register.php`, `account.php`) | Sign-up page; New Account (Super Admin) | List with search, role and status filters | Edit account, change role, deactivate, reset password; My Account | Delete (blocked if the user has request history) |
 | Activity log (`activity.php`) | Written on every change | Search and filter | — | — |
 
+## Finals: the 10 selected requirements
+
+The group picked 10 of the 30 additional requirements in Sections A and B (aky, 2026-12-11). Each one was built for how the labs actually lend equipment.
+
+| # | Requirement | Where | How to check it |
+|---|---|---|---|
+| 1 | Dashboard with Data Analytics | `dashboard.php`, `includes/analytics.php` | Requests per month, most-borrowed items and units in use by category, all read from MySQL. Approve a request, reload, and the numbers move. **Show as table** lists the chart values. |
+| 3 | User Profile Management | `account.php`, `includes/uploads.php` | Upload a JPG, PNG or WebP photo (up to 2 MB, checked by content, not by file name). Change your name, email or password, then reopen the page. |
+| 6 | Notification System | `notifications.php`, `includes/notifications.php` | A new request notifies every staff account. Approve, reject, release and return each notify the borrower. Borrowers also get due-soon and overdue reminders, each sent only once. The bell shows the unread count. |
+| 7 | Report Generation | `reports.php` | Borrowing report by borrow-date range, status and category. The totals are counted from the same rows shown. |
+| 8 | PDF Export and Printing | `reports.php?format=print`, `css/app/report-print.css` | **Print or Save as PDF** opens a print layout with title, selection, summary, rows, totals and units by item. |
+| 9 | Excel/CSV Export | `reports.php?format=csv`, `equipment.php?action=export` | Downloads exactly the rows in the current selection. Excel opens it directly. |
+| 10 | Excel/CSV Import | `equipment.php?action=import` | Bulk-add equipment. Valid rows are saved; rejected rows are listed by line number with the reason (missing name, bad units, duplicate). A sample file is on the page. |
+| 14 | Audit Trail | `audit_changes` table, `includes/audit.php` | Edit a request, item, account or setting. Its **History** shows who changed which field, when, and the old and new values. The Activity Log shows the same. |
+| 15 | Archive and Restore | `equipment.php`, `users.php` | The Super Admin archives an item or account. It leaves the active list (archived accounts can't sign in), shows under **Archived**, and **Restore** brings it back unchanged. Records with open requests can't be archived. |
+| 19 | System Settings and Configuration | `settings.php`, `settings` table | The Super Admin sets the longest loan, the due-soon reminder days and the most units per request. Example: set the most units to 1, try to request 2, then set it back to 10. |
+
+The other requirements the system already meets (for example password hashing, prepared statements, access control, duplicate prevention and transaction integrity) are described under "How the app uses the database" below.
+
 ## Search
 
 Search runs on the server as SQL `LIKE` queries with bound parameters.
@@ -62,7 +83,7 @@ Search runs on the server as SQL `LIKE` queries with bound parameters.
 
 ## How the app uses the database
 
-Tables: `users`, `equipment`, `borrow_requests`, `activity_log`. Foreign keys link each request to its borrower and its equipment.
+Tables: `users`, `equipment`, `borrow_requests`, `activity_log`, `audit_changes`, `notifications`, `settings`. Foreign keys link each request to its borrower and its equipment, each field change to its activity entry, and each notification to its user and request.
 
 - **Prepared statements everywhere.** All queries go through PDO prepared statements, in `includes/db.php`.
 - **Hashed passwords.** Passwords are stored with `password_hash()`. Sign-in checks them with `password_verify()`.
@@ -101,7 +122,9 @@ Tables: `users`, `equipment`, `borrow_requests`, `activity_log`. Foreign keys li
 | Path | Purpose |
 |---|---|
 | `index.php`, `login.php`, `register.php`, `logout.php` | Entry point and authentication |
-| `dashboard.php`, `requests.php`, `equipment.php`, `users.php`, `account.php`, `activity.php` | One file per feature |
+| `dashboard.php`, `requests.php`, `equipment.php`, `users.php`, `account.php`, `activity.php`, `reports.php`, `notifications.php`, `settings.php` | One file per feature |
+| `includes/analytics.php`, `audit.php`, `notifications.php`, `app-settings.php`, `uploads.php`, `csv.php`, `reports/print-view.php` | Shared logic for the finals features |
+| `uploads/avatars/` | Profile photos. Apache must be able to write here; `uploads/.htaccess` stops anything in it from running as PHP |
 | `includes/` | Config, database helpers, auth and permissions, shared logic, page layout |
 | `css/app/` | Styles for the system: `tokens.css` (colors, spacing, motion, dark mode), `shell.css` (top bar, menu, footer), `components.css` (buttons, forms, tables), `pages.css` (sign-in, dashboard, activity) |
 | `includes/icons.php`, `img/logo.svg` | Solar line icons and the LabBorrow logo (a flask inside a return arrow) |

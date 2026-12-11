@@ -6,7 +6,7 @@ require_permission('activity.view');
 $q = input('q');
 $type = input('type', 'ALL');
 $page = max(1, (int) input('page', 1));
-$types = ['request' => 'Borrow requests', 'equipment' => 'Equipment', 'user' => 'Accounts', 'page' => 'Blocked access'];
+$types = ['request' => 'Borrow requests', 'equipment' => 'Equipment', 'user' => 'Accounts', 'settings' => 'Settings', 'report' => 'Reports and exports', 'page' => 'Blocked access'];
 
 $where = [];
 $args = [];
@@ -23,8 +23,8 @@ $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $total = (int) db_value('SELECT COUNT(*) FROM activity_log a LEFT JOIN users u ON u.id = a.user_id' . $whereSql, $args);
 $pages = max(1, (int) ceil($total / 20));
 $page = min($page, $pages);
-$rows = db_all('SELECT a.*, u.full_name, u.role FROM activity_log a LEFT JOIN users u ON u.id = a.user_id'
-    . $whereSql . ' ORDER BY a.id DESC LIMIT 20 OFFSET ' . (($page - 1) * 20), $args);
+$rows = attach_changes(db_all('SELECT a.*, u.full_name, u.role FROM activity_log a LEFT JOIN users u ON u.id = a.user_id'
+    . $whereSql . ' ORDER BY a.id DESC LIMIT 20 OFFSET ' . (($page - 1) * 20), $args));
 
 $page_title = 'Activity Log';
 $active_nav = 'activity';
@@ -33,7 +33,7 @@ require __DIR__ . '/includes/layout/header.php';
 <div class="page-head">
   <div>
     <h1 class="page-title">Activity log</h1>
-    <p class="page-lead">Every sign-in, change and blocked attempt is saved in the <code>activity_log</code> table.</p>
+    <p class="page-lead">Every sign-in, change and blocked attempt is saved in <code>activity_log</code>. Edits also list each changed field, from <code>audit_changes</code>.</p>
   </div>
 </div>
 
@@ -67,7 +67,8 @@ require __DIR__ . '/includes/layout/header.php';
       <li>
         <time datetime="<?= e($a['created_at']) ?>"><?= fmt_datetime($a['created_at']) ?></time>
         <span><?= e($a['summary']) ?>
-          <span class="sub"><?= e($a['full_name'] ?? 'Guest') ?><?= $a['role'] ? ' · ' . e(ROLE_LABELS[$a['role']]) : '' ?></span></span>
+          <span class="sub"><?= e($a['full_name'] ?? 'Guest') ?><?= $a['role'] ? ' · ' . e(ROLE_LABELS[$a['role']]) : '' ?></span>
+          <?= render_changes($a['changes']) ?></span>
       </li>
     <?php endforeach; ?>
   </ol>

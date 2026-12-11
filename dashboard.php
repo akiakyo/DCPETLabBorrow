@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/inventory.php';
+require __DIR__ . '/includes/analytics.php';
 
 $me = require_login();
 $all = can('dashboard.all');
@@ -20,15 +21,22 @@ $counts = db_one("
   FROM borrow_requests r WHERE $scope", $args);
 $counts = array_map('intval', $counts);
 
-$units = db_one('SELECT SUM(total_units) AS total FROM equipment WHERE item_condition <> \'Retired\'');
-$committed = (int) db_value("SELECT COALESCE(SUM(r.quantity),0) FROM borrow_requests r JOIN equipment e ON e.id = r.equipment_id WHERE e.item_condition <> 'Retired' AND r." . COMMITTED_SQL);
+$units = db_one('SELECT SUM(total_units) AS total FROM equipment WHERE item_condition <> \'Retired\' AND archived_at IS NULL');
+$committed = (int) db_value("SELECT COALESCE(SUM(r.quantity),0) FROM borrow_requests r JOIN equipment e ON e.id = r.equipment_id WHERE e.item_condition <> 'Retired' AND e.archived_at IS NULL AND r." . COMMITTED_SQL);
 $totalUnits = (int) $units['total'];
+
+$monthly = requests_per_month($scope, $args);
+$monthMax = max(1, max(array_column($monthly, 'requests')));
+$topItems = top_items($scope, $args);
+$topMax = $topItems ? max(1, (int) $topItems[0]['units']) : 1;
+$inUse = $all ? units_in_use_by_category() : [];
 
 $recent = db_all(REQUEST_SELECT . " WHERE $scope ORDER BY r.created_at DESC LIMIT 5", $args);
 $overdueList = db_all(REQUEST_SELECT . " WHERE $scope AND r.status = 'BORROWED' AND r.due_date < CURDATE() ORDER BY r.due_date LIMIT 5", $args);
 
 $page_title = 'Dashboard';
 $active_nav = 'dashboard';
+$page_styles = ['charts'];
 require __DIR__ . '/includes/layout/header.php';
 ?>
 <div class="page-head">
@@ -75,6 +83,62 @@ require __DIR__ . '/includes/layout/header.php';
     <?php endforeach; ?>
   </div>
 </section>
+
+<section class="section" aria-labelledby="monthly-title">
+  <h2 id="monthly-title" class="section-title">Requests per month <span class="muted chart-note">by borrow date, last 6 months</span></h2>
+  <div class="columns" role="img" aria-label="<?= e(implode(', ', array_map(fn($m) => $m['label'] . ' ' . $m['year'] . ': ' . $m['requests'] . ' requests', $monthly))) ?>">
+    <?php foreach ($monthly as $m): ?>
+      <div class="column" title="<?= e($m['label'] . ' ' . $m['year'] . ': ' . $m['requests'] . ' request' . ($m['requests'] === 1 ? '' : 's') . ', ' . $m['units'] . ' units') ?>">
+        <span class="column-value"><?= $m['requests'] ?></span>
+        <span class="column-bar" style="height: calc((100% - 24px) * <?= round($m['requests'] / $monthMax, 3) ?>)"></span>
+        <span class="column-label"><?= e($m['label']) ?></span>
+      </div>
+    <?php endforeach; ?>
+  </div>
+  <details class="chart-table">
+    <summary>Show as table</summary>
+    <table class="table">
+      <thead><tr><th scope="col">Month</th><th scope="col">Requests</th><th scope="col">Units</th></tr></thead>
+      <tbody>
+        <?php foreach ($monthly as $m): ?>
+          <tr><td data-label="Month"><?= e($m['label'] . ' ' . $m['year']) ?></td><td data-label="Requests"><?= $m['requests'] ?></td><td data-label="Units"><?= $m['units'] ?></td></tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<section class="section" aria-labelledby="top-title">
+  <h2 id="top-title" class="section-title"><?= $all ? 'Most borrowed items' : 'Items you borrow most' ?> <span class="muted chart-note">units approved, borrowed or returned</span></h2>
+  <?php if (!$topItems): ?>
+    <p class="muted">No approved requests yet.</p>
+  <?php else: ?>
+    <ul class="hbars">
+      <?php foreach ($topItems as $t): ?>
+        <li title="<?= e($t['name'] . ': ' . $t['units'] . ' units in ' . $t['requests'] . ' request' . ($t['requests'] == 1 ? '' : 's')) ?>">
+          <span class="hbar-label"><?= e($t['name']) ?></span>
+          <span class="hbar-track"><span class="hbar-fill" style="width: <?= round($t['units'] / $topMax * 100) ?>%"></span></span>
+          <span class="hbar-value"><?= (int) $t['units'] ?></span>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+</section>
+
+<?php if ($inUse): ?>
+<section class="section" aria-labelledby="use-title">
+  <h2 id="use-title" class="section-title">Units in use by category <span class="muted chart-note">approved or borrowed now, of total</span></h2>
+  <ul class="hbars">
+    <?php foreach ($inUse as $c): $pct = $c['total'] ? round($c['in_use'] / $c['total'] * 100) : 0; ?>
+      <li title="<?= e($c['category'] . ': ' . $c['in_use'] . ' of ' . $c['total'] . ' units in use (' . $pct . '%)') ?>">
+        <span class="hbar-label"><?= e($c['category']) ?></span>
+        <span class="hbar-track"><span class="hbar-fill" style="width: <?= $pct ?>%"></span></span>
+        <span class="hbar-value"><?= (int) $c['in_use'] ?> <span class="muted">of <?= (int) $c['total'] ?></span></span>
+      </li>
+    <?php endforeach; ?>
+  </ul>
+</section>
+<?php endif; ?>
 
 <?php if ($overdueList): ?>
 <section class="section" aria-labelledby="overdue-title">

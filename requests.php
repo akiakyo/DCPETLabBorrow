@@ -65,19 +65,24 @@ if (is_post() && $action === 'save') {
     }
 
     $errors = [];
-    $borrower = db_one('SELECT id, full_name FROM users WHERE id = ? AND is_active = 1', [$d['user_id']]);
+    $borrower = db_one('SELECT id, full_name FROM users WHERE id = ? AND is_active = 1 AND archived_at IS NULL', [$d['user_id']]);
     if (!$borrower) $errors['user_id'] = 'Choose an active borrower.';
 
     $equipment = find_equipment($d['equipment_id']);
     $sameItem = $existing && (int) $existing['equipment_id'] === $d['equipment_id'];
     if (!$equipment) {
         $errors['equipment_id'] = 'Choose an item.';
+    } elseif ($equipment['archived_at'] && !$sameItem) {
+        $errors['equipment_id'] = 'This item is archived and can’t be borrowed.';
     } elseif ($equipment['item_condition'] === 'Retired' && !$sameItem) {
         $errors['equipment_id'] = 'This item is retired and can’t be borrowed.';
     }
 
+    $maxUnits = setting('max_units_per_request');
     if (!ctype_digit((string) $d['quantity']) || (int) $d['quantity'] < 1) {
         $errors['quantity'] = 'Enter a whole number of at least 1.';
+    } elseif ((int) $d['quantity'] > $maxUnits) {
+        $errors['quantity'] = 'One request can ask for at most ' . $maxUnits . ' unit' . ($maxUnits === 1 ? '' : 's') . '. File another request for more.';
     } elseif ($equipment) {
         $free = available_units($equipment['id'], $id);
         if ((int) $d['quantity'] > $free) {
@@ -103,8 +108,8 @@ if (is_post() && $action === 'save') {
         $errors['due_date'] = 'Pick a due date.';
     } elseif (!isset($errors['borrow_date']) && $d['due_date'] < $d['borrow_date']) {
         $errors['due_date'] = 'The due date must be on or after the borrow date.';
-    } elseif (!isset($errors['borrow_date']) && days_between($d['borrow_date'], $d['due_date']) + 1 > MAX_LOAN_DAYS) {
-        $errors['due_date'] = 'Loans can be at most ' . MAX_LOAN_DAYS . ' days.';
+    } elseif (!isset($errors['borrow_date']) && days_between($d['borrow_date'], $d['due_date']) + 1 > setting('max_loan_days')) {
+        $errors['due_date'] = 'Loans can be at most ' . setting('max_loan_days') . ' days.';
     }
     if (mb_strlen((string) $d['remarks']) > 255) $errors['remarks'] = 'Keep remarks under 255 characters.';
 
@@ -115,9 +120,18 @@ if (is_post() && $action === 'save') {
         $params = [$d['user_id'], $d['equipment_id'], (int) $d['quantity'], $d['purpose'], $d['purpose_details'] ?: null,
                    $d['borrow_date'], $d['due_date'], $d['remarks'] ?: null];
         if ($existing) {
+            $labels = ['borrower' => 'Borrower', 'item' => 'Item', 'quantity' => 'Quantity', 'purpose' => 'Purpose',
+                       'purpose_details' => 'Purpose details', 'borrow_date' => 'Borrow date', 'due_date' => 'Due date', 'remarks' => 'Remarks'];
+            $before = $existing + ['borrower' => $existing['borrower_name'], 'item' => $existing['equipment_name']];
+            $after = $d + ['borrower' => $borrower['full_name'], 'item' => $equipment['name']];
+            $changes = diff_fields($before, $after, $labels);
+            $pdo = db();
+            $pdo->beginTransaction();
             db_run('UPDATE borrow_requests SET user_id = ?, equipment_id = ?, quantity = ?, purpose = ?, purpose_details = ?,
                     borrow_date = ?, due_date = ?, remarks = ? WHERE id = ?', array_merge($params, [$id]));
-            log_activity('update', 'request', $id, 'Edited ' . $existing['code']);
+            $logId = log_activity('update', 'request', $id, 'Edited ' . $existing['code'] . ($changes ? ' (' . implode(', ', array_keys($changes)) . ')' : ' (no changes)'));
+            log_changes($logId, $changes);
+            $pdo->commit();
             flash('success', $existing['code'] . ' was saved.');
         } else {
             $pdo = db();
@@ -128,8 +142,12 @@ if (is_post() && $action === 'save') {
             // stable id from the auto increment, never reused
             $code = sprintf('BR-%s-%04d', date('Y'), $id);
             db_run('UPDATE borrow_requests SET code = ? WHERE id = ?', [$code, $id]);
-            $pdo->commit();
             log_activity('create', 'request', $id, 'Created ' . $code . ' for ' . $borrower['full_name'] . ' (' . $equipment['name'] . ' × ' . (int) $d['quantity'] . ')');
+            notify_staff($id, $borrower['full_name'] . ' requested ' . (int) $d['quantity'] . ' × ' . $equipment['name'] . ' (' . $code . ') from ' . fmt_date($d['borrow_date']) . '.', (int) $me['id']);
+            if ((int) $borrower['id'] !== (int) $me['id']) {
+                notify((int) $borrower['id'], $id, 'new_request', $me['full_name'] . ' filed ' . $code . ' for you: ' . (int) $d['quantity'] . ' × ' . $equipment['name'] . '.');
+            }
+            $pdo->commit();
             flash('success', $code . ' was submitted. Lab staff will review it.');
         }
         redirect('requests.php?action=view&id=' . $id);
@@ -153,21 +171,49 @@ if (is_post() && $action === 'process') {
         flash('error', 'That step isn’t possible for a ' . strtolower(STATUS_LABELS[$r['status']]) . ' request.');
         redirect('requests.php?action=view&id=' . $r['id']);
     }
-    if ($to === 'approve' && available_units((int) $r['equipment_id'], (int) $r['id']) < (int) $r['quantity']) {
-        flash('error', 'Not enough free units of ' . $r['equipment_name'] . ' to approve this request.');
-        redirect('requests.php?action=view&id=' . $r['id']);
-    }
     if ($to === 'reject' && $note === '') {
         flash('error', 'Add a reason so the borrower knows why it was rejected.');
         redirect('requests.php?action=view&id=' . $r['id']);
     }
     $status = ['approve' => 'APPROVED', 'reject' => 'REJECTED', 'release' => 'BORROWED', 'return' => 'RETURNED'][$to];
-    db_run(
-        'UPDATE borrow_requests SET status = ?, processed_by = ?, remarks = COALESCE(NULLIF(?, \'\'), remarks),
-                returned_date = IF(? = \'RETURNED\', CURDATE(), returned_date) WHERE id = ?',
-        [$status, $me['id'], $note, $status, $r['id']]
-    );
-    log_activity('status', 'request', (int) $r['id'], $r['code'] . ': ' . STATUS_LABELS[$r['status']] . ' → ' . STATUS_LABELS[$status]);
+
+    // one transaction: status, history and notification all save or none do
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        // lock the item row so two approvals can't take the same free units
+        db_one('SELECT id FROM equipment WHERE id = ? FOR UPDATE', [$r['equipment_id']]);
+        if ($to === 'approve' && available_units((int) $r['equipment_id'], (int) $r['id']) < (int) $r['quantity']) {
+            $pdo->rollBack();
+            flash('error', 'Not enough free units of ' . $r['equipment_name'] . ' to approve this request.');
+            redirect('requests.php?action=view&id=' . $r['id']);
+        }
+        db_run(
+            'UPDATE borrow_requests SET status = ?, processed_by = ?, remarks = COALESCE(NULLIF(?, \'\'), remarks),
+                    returned_date = IF(? = \'RETURNED\', CURDATE(), returned_date) WHERE id = ?',
+            [$status, $me['id'], $note, $status, $r['id']]
+        );
+        $logId = log_activity('status', 'request', (int) $r['id'], $r['code'] . ': ' . STATUS_LABELS[$r['status']] . ' → ' . STATUS_LABELS[$status]);
+        $changes = ['Status' => [STATUS_LABELS[$r['status']], STATUS_LABELS[$status]]];
+        if ($note !== '' && $note !== (string) $r['remarks']) $changes['Remarks'] = [(string) $r['remarks'], $note];
+        if ($status === 'RETURNED') $changes['Returned date'] = ['', today()];
+        log_changes($logId, $changes);
+
+        $messages = [
+            'APPROVED' => 'is approved. Pick it up at ' . $r['laboratory'] . ' on ' . fmt_date($r['borrow_date']) . '.',
+            'REJECTED' => 'was rejected. Reason: ' . $note,
+            'BORROWED' => 'was released to you. Please return it by ' . fmt_date($r['due_date']) . '.',
+            'RETURNED' => 'was marked returned. Thank you!',
+        ];
+        if ((int) $r['user_id'] !== (int) $me['id']) {
+            notify((int) $r['user_id'], (int) $r['id'], ['APPROVED' => 'approved', 'REJECTED' => 'rejected', 'BORROWED' => 'released', 'RETURNED' => 'returned'][$status],
+                $r['code'] . ': ' . $r['equipment_name'] . ' ' . $messages[$status]);
+        }
+        $pdo->commit();
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $ex;
+    }
     flash('success', $r['code'] . ' is now ' . strtolower(STATUS_LABELS[$status]) . '.');
     redirect('requests.php?action=view&id=' . $r['id']);
 }
@@ -202,7 +248,7 @@ if ($action === 'new' || $action === 'edit') {
     $isEdit = (int) $form['id'] > 0;
     $items = equipment_options();
     $borrowers = can('requests.create_for_others')
-        ? db_all("SELECT id, full_name, school_id, borrower_type FROM users WHERE is_active = 1 ORDER BY role = 'user' DESC, full_name")
+        ? db_all("SELECT id, full_name, school_id, borrower_type FROM users WHERE is_active = 1 AND archived_at IS NULL ORDER BY role = 'user' DESC, full_name")
         : [];
 
     $page_title = $isEdit ? 'Edit Request' : 'New Request';
@@ -217,7 +263,7 @@ if ($action === 'new' || $action === 'edit') {
         <h1 class="page-title"><?= $isEdit ? 'Edit ' . e($form['code'] ?? 'request') : 'New borrow request' ?></h1>
         <p class="page-lead">
           <?= can('requests.create_for_others') ? 'Lab staff can file a request for any borrower.' : 'Lab staff will review your request.' ?>
-          Loans run up to <?= MAX_LOAN_DAYS ?> days.
+          Loans run up to <?= setting('max_loan_days') ?> days, at most <?= setting('max_units_per_request') ?> units per request.
         </p>
       </div>
     </div>
@@ -389,6 +435,25 @@ if ($action === 'view') {
         </form>
       </section>
     <?php endif; ?>
+
+    <?php $history = record_history('request', (int) $r['id']); ?>
+    <section class="section" aria-labelledby="history-title">
+      <h2 id="history-title" class="section-title"><?= icon('history') ?>History</h2>
+      <?php if (!$history): ?>
+        <p class="muted">No changes recorded yet.</p>
+      <?php else: ?>
+        <ol class="timeline">
+          <?php foreach ($history as $h): ?>
+            <li>
+              <time datetime="<?= e($h['created_at']) ?>"><?= fmt_datetime($h['created_at']) ?></time>
+              <span><?= e($h['summary']) ?>
+                <span class="sub"><?= e($h['full_name'] ?? 'Guest') ?><?= $h['role'] ? ' · ' . e(ROLE_LABELS[$h['role']]) : '' ?></span>
+                <?= render_changes($h['changes']) ?></span>
+            </li>
+          <?php endforeach; ?>
+        </ol>
+      <?php endif; ?>
+    </section>
     <?php
     require __DIR__ . '/includes/layout/footer.php';
     exit;

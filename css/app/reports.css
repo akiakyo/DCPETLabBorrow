@@ -1,0 +1,13 @@
+/* reports page and import results */
+.report-filters .filters { margin-top: 0; }
+.report-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-4); }
+.report-actions .btn-primary { min-width: 12rem; }
+.report-exports { justify-content: flex-start; margin: var(--space-5) 0 var(--space-4); }
+.report-selection { font-size: var(--text-sm); font-weight: 400; }
+.report-summary .stats { border-top: 0; }
+.report-status-line { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); font-size: var(--text-sm); font-weight: 600; }
+.table tfoot th, .table tfoot td { padding: var(--space-3); padding-left: 0; border-bottom: 0; border-top: 2px solid var(--line); font-size: var(--text-sm); }
+@media (max-width: 47.99em) {
+  .table tfoot, .table tfoot tr { display: block; }
+  .table tfoot th, .table tfoot td { display: inline-block; border: 0; padding: var(--space-2) var(--space-2) 0 0; }
+}

@@ -50,7 +50,7 @@ function available_units(int $equipmentId, int $excludeRequestId = 0): int
 
 function equipment_options(): array
 {
-    return db_all(EQUIPMENT_SELECT . " WHERE e.item_condition <> 'Retired' GROUP BY e.id ORDER BY e.name");
+    return db_all(EQUIPMENT_SELECT . " WHERE e.item_condition <> 'Retired' AND e.archived_at IS NULL GROUP BY e.id ORDER BY e.name");
 }
 
 function distinct_values(string $column): array

@@ -8,6 +8,6 @@ const DB_PASS = '';
 
 const APP_NAME = 'DCPET LabBorrow';
 const PAGE_SIZE = 10;
-const MAX_LOAN_DAYS = 14;
+// loan limits now live in the settings table, see includes/app-settings.php
 
 date_default_timezone_set('Asia/Manila');

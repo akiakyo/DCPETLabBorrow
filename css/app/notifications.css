@@ -1,0 +1,6 @@
+/* notifications page */
+.notice-list .row-link { align-items: flex-start; padding: var(--space-3) 0; }
+.notice-dot { width: 8px; height: 8px; margin-top: 8px; flex-shrink: 0; border-radius: 50%; background: transparent; }
+.is-unread .notice-dot { background: var(--brand); }
+.notice-text { display: block; }
+.notice-list li:not(.is-unread) .row-title { font-weight: 500; color: var(--text-muted); }

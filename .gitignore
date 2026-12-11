@@ -1,0 +1,3 @@
+# user uploads stay out of git
+uploads/avatars/*
+!uploads/avatars/.gitkeep

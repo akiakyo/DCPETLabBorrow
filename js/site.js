@@ -26,6 +26,7 @@ document.addEventListener("submit", event => {
   dialog.querySelector("#confirm-title").textContent = form.dataset.confirmTitle || "Are you sure?";
   dialog.querySelector("#confirm-message").textContent = form.dataset.confirm;
   dialog.querySelector("#confirm-ok").textContent = form.dataset.confirmLabel || "Delete";
+  dialog.classList.toggle("is-neutral", form.dataset.confirmTone === "neutral");
   dialog.returnValue = "";
   dialog.showModal();
   dialog.addEventListener("close", () => {

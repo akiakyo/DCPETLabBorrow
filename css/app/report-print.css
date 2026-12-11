@@ -1,0 +1,40 @@
+/* print and pdf layout: always dark text on white, no app shell */
+@page { size: A4 landscape; margin: 14mm 12mm; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1100px; padding: 24px; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; background: #fff; }
+h1 { font-size: 22px; margin: 2px 0 4px; }
+h2 { font-size: 15px; margin: 24px 0 8px; }
+small { color: #5b6573; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
+
+.print-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid #e3e7ec; }
+.print-toolbar a { display: inline-flex; align-items: center; min-height: 44px; color: #1f5fbf; font-weight: 600; text-decoration: none; }
+.print-toolbar button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: #1f5fbf; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+
+.doc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 12px; border-bottom: 2px solid #16202c; }
+.doc-org { margin: 0; font-size: 12px; color: #5b6573; }
+.doc-meta { margin: 0; color: #5b6573; }
+.doc-right { text-align: right; }
+
+.doc-summary { display: flex; flex-wrap: wrap; gap: 0; margin: 16px 0; border: 1px solid #c9d0d8; }
+.doc-summary div { flex: 1 1 110px; padding: 8px 12px; border-right: 1px solid #c9d0d8; }
+.doc-summary div:last-child { border-right: 0; }
+.doc-summary span { display: block; font-size: 11px; color: #5b6573; }
+.doc-summary strong { font-size: 18px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid #d5dbe2; }
+thead th { font-size: 11px; color: #3d4652; border-bottom: 2px solid #16202c; }
+tfoot th { border-top: 2px solid #16202c; border-bottom: 0; }
+.num { text-align: right; }
+.doc-small { width: auto; min-width: 320px; }
+.doc-empty { padding: 24px 0; color: #5b6573; }
+.doc-foot { margin-top: 24px; font-size: 11px; color: #5b6573; }
+
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+
+@media print {
+  body { padding: 0; max-width: none; }
+  .print-toolbar { display: none; }
+}

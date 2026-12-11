@@ -31,16 +31,26 @@ if (is_post() && $action === 'save') {
         $action = $id ? 'edit' : 'new';
     } else {
         if ($existing) {
+            $show = fn($row) => [
+                'role' => ROLE_LABELS[$row['role']],
+                'is_active' => (int) $row['is_active'] ? 'Active' : 'Deactivated',
+            ] + $row;
+            $fields = diff_fields($show($existing), $show($d), [
+                'school_id' => 'ID number', 'full_name' => 'Full name', 'email' => 'Email',
+                'role' => 'Role', 'borrower_type' => 'Type', 'is_active' => 'Status',
+            ]);
+            // never store a password, only that it changed
+            if ($d['password'] !== '') $fields['Password'] = ['(hidden)', 'Reset by Super Admin'];
+            $pdo = db();
+            $pdo->beginTransaction();
             db_run('UPDATE users SET school_id = ?, full_name = ?, email = ?, role = ?, borrower_type = ?, is_active = ? WHERE id = ?',
                 [$d['school_id'], $d['full_name'], $d['email'], $d['role'], $d['borrower_type'], $d['is_active'], $id]);
             if ($d['password'] !== '') {
                 db_run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($d['password'], PASSWORD_DEFAULT), $id]);
             }
-            $changes = [];
-            if ($existing['role'] !== $d['role']) $changes[] = 'role ' . ROLE_LABELS[$existing['role']] . ' → ' . ROLE_LABELS[$d['role']];
-            if ((int) $existing['is_active'] !== $d['is_active']) $changes[] = $d['is_active'] ? 'reactivated' : 'deactivated';
-            if ($d['password'] !== '') $changes[] = 'password reset';
-            log_activity('update', 'user', $id, 'Edited account of ' . $d['full_name'] . ($changes ? ' (' . implode(', ', $changes) . ')' : ''));
+            $logId = log_activity('update', 'user', $id, 'Edited account of ' . $d['full_name'] . ($fields ? ' (' . implode(', ', array_keys($fields)) . ')' : ' (no changes)'));
+            log_changes($logId, $fields);
+            $pdo->commit();
             flash('success', $d['full_name'] . '’s account was saved.');
         } else {
             db_run('INSERT INTO users (school_id, full_name, email, password_hash, role, borrower_type, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -51,6 +61,37 @@ if (is_post() && $action === 'save') {
         }
         redirect('users.php');
     }
+}
+
+/* post: archive or restore an account */
+if (is_post() && ($action === 'archive' || $action === 'restore')) {
+    check_csrf();
+    $user = find_user((int) input('id', 0));
+    if (!$user) {
+        flash('error', 'That account no longer exists.');
+        redirect('users.php');
+    }
+    if ($action === 'archive') {
+        if ((int) $user['id'] === (int) $me['id']) {
+            flash('error', 'You can’t archive your own account while signed in.');
+            redirect('users.php');
+        }
+        $open = (int) db_value("SELECT COUNT(*) FROM borrow_requests WHERE user_id = ? AND status IN ('PENDING','APPROVED','BORROWED')", [$user['id']]);
+        if ($open > 0) {
+            flash('error', $user['full_name'] . ' has ' . $open . ' open request' . ($open > 1 ? 's' : '') . '. Finish or reject ' . ($open > 1 ? 'them' : 'it') . ' before archiving.');
+            redirect('users.php');
+        }
+        db_run('UPDATE users SET archived_at = NOW() WHERE id = ?', [$user['id']]);
+        $logId = log_activity('archive', 'user', (int) $user['id'], 'Archived account of ' . $user['full_name']);
+        log_changes($logId, ['Record status' => ['Active', 'Archived']]);
+        flash('success', $user['full_name'] . '’s account was archived. They can’t sign in until it is restored.');
+        redirect('users.php');
+    }
+    db_run('UPDATE users SET archived_at = NULL WHERE id = ?', [$user['id']]);
+    $logId = log_activity('restore', 'user', (int) $user['id'], 'Restored account of ' . $user['full_name']);
+    log_changes($logId, ['Record status' => ['Archived', 'Active']]);
+    flash('success', $user['full_name'] . '’s account was restored.');
+    redirect('users.php?view=archived');
 }
 
 /* post: delete */
@@ -66,7 +107,7 @@ if (is_post() && $action === 'delete') {
         redirect('users.php');
     }
     if ($user['request_count'] > 0) {
-        flash('error', $user['full_name'] . ' has ' . $user['request_count'] . ' borrow request(s) on record, so the account can’t be deleted. Deactivate it instead.');
+        flash('error', $user['full_name'] . ' has ' . $user['request_count'] . ' borrow request(s) on record, so the account can’t be deleted. Archive it instead.');
         redirect('users.php');
     }
     db_run('DELETE FROM users WHERE id = ?', [$user['id']]);
@@ -183,7 +224,8 @@ if ($action === 'new' || $action === 'edit') {
 $q = input('q');
 $role = input('role', 'ALL');
 $status = input('status', 'ALL');
-$where = [];
+$view = input('view') === 'archived' ? 'archived' : 'active';
+$where = [$view === 'archived' ? 'u.archived_at IS NOT NULL' : 'u.archived_at IS NULL'];
 $args = [];
 if ($q !== '') {
     $like = '%' . addcslashes($q, '%_\\') . '%';
@@ -202,6 +244,8 @@ $users = db_all('SELECT u.*, (SELECT COUNT(*) FROM borrow_requests r WHERE r.use
     . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
     . " ORDER BY FIELD(u.role, 'super_admin', 'admin', 'user'), u.full_name", $args);
 $filtered = $q !== '' || $role !== 'ALL' || $status !== 'ALL';
+$archivedCount = (int) db_value('SELECT COUNT(*) FROM users WHERE archived_at IS NOT NULL');
+$clearUrl = 'users.php' . ($view === 'archived' ? '?view=archived' : '');
 
 $page_title = 'Users';
 require __DIR__ . '/includes/layout/header.php';
@@ -209,12 +253,18 @@ require __DIR__ . '/includes/layout/header.php';
 <div class="page-head">
   <div>
     <h1 class="page-title">Users</h1>
-    <p class="page-lead">Only the Super Admin can see this page, create accounts and change roles.</p>
+    <p class="page-lead"><?= $view === 'archived' ? 'Archived accounts can’t sign in. Their request history stays on record.' : 'Only the Super Admin can see this page, create accounts and change roles.' ?></p>
   </div>
   <a class="btn btn-primary" href="users.php?action=new"><?= icon('user-plus') ?>New Account</a>
 </div>
 
+<nav class="tabs" aria-label="Records">
+  <a href="users.php"<?= $view === 'active' ? ' aria-current="page"' : '' ?>>Active</a>
+  <a href="users.php?view=archived"<?= $view === 'archived' ? ' aria-current="page"' : '' ?>>Archived<?= $archivedCount ? ' (' . $archivedCount . ')' : '' ?></a>
+</nav>
+
 <form class="search" method="get" role="search" aria-label="Search users">
+  <?php if ($view === 'archived'): ?><input type="hidden" name="view" value="archived"><?php endif; ?>
   <div class="search-row">
     <div class="search-input">
       <?= icon('search') ?>
@@ -242,10 +292,12 @@ require __DIR__ . '/includes/layout/header.php';
   </div>
 </form>
 
-<p class="result-count" role="status"><?= count($users) ?> account<?= count($users) === 1 ? '' : 's' ?><?= $q !== '' ? ' for “' . e($q) . '”' : '' ?><?php if ($filtered): ?> · <a href="users.php">Clear filters</a><?php endif; ?></p>
+<p class="result-count" role="status"><?= count($users) ?> account<?= count($users) === 1 ? '' : 's' ?><?= $q !== '' ? ' for “' . e($q) . '”' : '' ?><?php if ($filtered): ?> · <a href="<?= $clearUrl ?>">Clear filters</a><?php endif; ?></p>
 
 <?php if (!$users): ?>
-  <div class="empty"><?= icon('search') ?><p><strong>No accounts match your search.</strong></p><a class="btn" href="users.php">Clear Filters</a></div>
+  <div class="empty"><?= icon($view === 'archived' && !$filtered ? 'archive' : 'search') ?>
+    <p><strong><?= $view === 'archived' && !$filtered ? 'No archived accounts.' : 'No accounts match your search.' ?></strong></p>
+    <?php if ($filtered): ?><a class="btn" href="<?= $clearUrl ?>">Clear Filters</a><?php endif; ?></div>
 <?php else: ?>
   <table class="table">
     <caption class="visually-hidden">User accounts</caption>
@@ -266,8 +318,23 @@ require __DIR__ . '/includes/layout/header.php';
           <td data-label="Requests" class="col-optional"><?= (int) $u['request_count'] ?></td>
           <td data-label="Last sign-in" class="col-optional"><?= fmt_datetime($u['last_login_at']) ?></td>
           <td class="cell-actions">
+            <?php if ($view === 'archived'): ?>
+              <form method="post" action="users.php" class="inline-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="restore">
+                <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
+                <button type="submit" class="btn btn-sm"><?= icon('restore') ?>Restore</button>
+              </form>
+            <?php else: ?>
             <a class="btn btn-sm" href="users.php?action=edit&amp;id=<?= (int) $u['id'] ?>"><?= icon('edit') ?>Edit</a>
-            <?php if ((int) $u['id'] !== (int) $me['id']): ?>
+            <?php endif; ?>
+            <?php if ($view === 'active' && (int) $u['id'] !== (int) $me['id']): ?>
+              <form method="post" action="users.php" class="inline-form" data-confirm="<?= e($u['full_name']) ?> won’t be able to sign in. Their request history stays, and you can restore the account anytime." data-confirm-title="Archive this account?" data-confirm-label="Archive" data-confirm-tone="neutral">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="archive">
+                <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
+                <button type="submit" class="btn btn-sm btn-tertiary" aria-label="Archive <?= e($u['full_name']) ?>"><?= icon('archive') ?>Archive</button>
+              </form>
               <form method="post" action="users.php" class="inline-form" data-confirm="The account of <?= e($u['full_name']) ?> will be removed from the database. This can’t be undone." data-confirm-title="Delete this account?" data-confirm-label="Delete">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="delete">

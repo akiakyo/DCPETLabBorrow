@@ -17,6 +17,8 @@ CREATE TABLE users (
   borrower_type  ENUM('Student','Faculty','Staff') NOT NULL DEFAULT 'Student',
   is_active      TINYINT(1)   NOT NULL DEFAULT 1,
   last_login_at  DATETIME     NULL,
+  photo_path     VARCHAR(255) NULL,
+  archived_at    DATETIME     NULL,
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_users_role (role)
@@ -32,6 +34,7 @@ CREATE TABLE equipment (
   total_units     INT UNSIGNED NOT NULL,
   item_condition  ENUM('Good','Needs calibration','Under repair','Retired') NOT NULL DEFAULT 'Good',
   description     TEXT NULL,
+  archived_at     DATETIME NULL,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_equipment_category (category),
@@ -77,7 +80,42 @@ CREATE TABLE activity_log (
   summary      VARCHAR(255) NOT NULL,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
-  INDEX idx_activity_created (created_at)
+  INDEX idx_activity_created (created_at),
+  INDEX idx_activity_entity (entity_type, entity_id)
+) ENGINE=InnoDB;
+
+-- field-level history: one row per changed field, tied to its activity entry
+CREATE TABLE audit_changes (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  activity_id  INT UNSIGNED NOT NULL,
+  field_name   VARCHAR(40)  NOT NULL,
+  old_value    VARCHAR(255) NULL,
+  new_value    VARCHAR(255) NULL,
+  CONSTRAINT fk_audit_activity FOREIGN KEY (activity_id) REFERENCES activity_log(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- in-app notifications, dedupe_key stops automatic reminders from repeating
+CREATE TABLE notifications (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id      INT UNSIGNED NOT NULL,
+  request_id   INT UNSIGNED NULL,
+  type         VARCHAR(20)  NOT NULL,
+  message      VARCHAR(255) NOT NULL,
+  dedupe_key   VARCHAR(60)  NULL UNIQUE,
+  is_read      TINYINT(1)   NOT NULL DEFAULT 0,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_notify_user    FOREIGN KEY (user_id)    REFERENCES users(id)           ON DELETE CASCADE,
+  CONSTRAINT fk_notify_request FOREIGN KEY (request_id) REFERENCES borrow_requests(id) ON DELETE CASCADE,
+  INDEX idx_notify_unread (user_id, is_read)
+) ENGINE=InnoDB;
+
+-- lab rules the super admin can change without touching code
+CREATE TABLE settings (
+  setting_key    VARCHAR(40)  PRIMARY KEY,
+  setting_value  VARCHAR(255) NOT NULL,
+  updated_by     INT UNSIGNED NULL,
+  updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_settings_user FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- seed data
@@ -131,7 +169,20 @@ INSERT INTO borrow_requests (id, code, user_id, equipment_id, quantity, purpose,
 (14, 'BR-2026-0014', 17, 4, 3, 'Class activity', NULL, '2026-11-18', '2026-11-22', NULL, 'BORROWED', NULL, 17, 2, '2026-11-17 12:35:00'),
 (15, 'BR-2026-0015', 6, 5, 5, 'Class activity', NULL, '2026-11-23', '2026-11-23', NULL, 'BORROWED', 'Laboratory exercise 4.', 6, 2, '2026-11-21 09:00:00'),
 (16, 'BR-2026-0016', 7, 3, 1, 'Thesis', NULL, '2026-11-30', '2026-12-04', NULL, 'PENDING', NULL, 7, NULL, '2026-11-23 10:12:00'),
-(17, 'BR-2026-0017', 8, 10, 1, 'Thesis', NULL, '2026-11-04', '2026-11-08', '2026-11-07', 'RETURNED', NULL, 8, 2, '2026-11-02 15:50:00');
+(17, 'BR-2026-0017', 8, 10, 1, 'Thesis', NULL, '2026-11-04', '2026-11-08', '2026-11-07', 'RETURNED', NULL, 8, 2, '2026-11-02 15:50:00'),
+(18, 'BR-2026-0018', 4, 3, 2, 'Class activity', NULL, '2026-07-14', '2026-07-16', '2026-07-16', 'RETURNED', NULL, 4, 2, '2026-07-10 09:00:00'),
+(19, 'BR-2026-0019', 6, 1, 1, 'Class activity', NULL, '2026-08-04', '2026-08-06', '2026-08-06', 'RETURNED', NULL, 6, 2, '2026-08-01 10:30:00'),
+(20, 'BR-2026-0020', 9, 4, 2, 'Project', NULL, '2026-08-18', '2026-08-25', '2026-08-26', 'RETURNED', 'Returned one day late.', 9, 3, '2026-08-14 13:15:00'),
+(21, 'BR-2026-0021', 12, 10, 4, 'Class activity', NULL, '2026-09-08', '2026-09-08', '2026-09-08', 'RETURNED', NULL, 12, 2, '2026-09-03 08:20:00'),
+(22, 'BR-2026-0022', 11, 12, 1, 'Thesis', NULL, '2026-09-15', '2026-09-22', '2026-09-22', 'RETURNED', NULL, 11, 3, '2026-09-11 14:05:00'),
+(23, 'BR-2026-0023', 13, 7, 1, 'Project', NULL, '2026-09-21', '2026-09-24', NULL, 'REJECTED', 'Item booked for a class that week.', 13, 2, '2026-09-18 16:40:00'),
+(24, 'BR-2026-0024', 5, 5, 1, 'Thesis', NULL, '2026-10-06', '2026-10-13', '2026-10-13', 'RETURNED', NULL, 5, 2, '2026-10-02 11:10:00'),
+(25, 'BR-2026-0025', 14, 8, 3, 'Class activity', NULL, '2026-10-20', '2026-10-21', '2026-10-21', 'RETURNED', NULL, 14, 3, '2026-10-16 09:45:00');
+
+INSERT INTO settings (setting_key, setting_value) VALUES
+('max_loan_days', '14'),
+('due_soon_days', '2'),
+('max_units_per_request', '10');
 
 INSERT INTO activity_log (user_id, action, entity_type, entity_id, summary, created_at) VALUES
 (1, 'create', 'database', NULL, 'Database created with demo records', '2026-11-24 08:00:00');

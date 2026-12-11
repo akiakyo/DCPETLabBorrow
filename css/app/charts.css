@@ -1,0 +1,47 @@
+/* dashboard charts: one series, brand color, html bars so text stays readable */
+.chart-note { font-size: var(--text-sm); font-weight: 400; }
+
+.columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  height: 180px;
+  border-bottom: 1px solid var(--line);
+}
+.column { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; position: relative; }
+.column-value { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space-1); }
+.column-bar {
+  display: block;
+  width: min(100%, 48px);
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+  transform-origin: bottom;
+}
+.column-label { position: absolute; bottom: -24px; font-size: var(--text-xs); color: var(--text-muted); }
+.column:hover .column-bar { background: var(--brand-strong); }
+.columns + .chart-table { margin-top: 32px; }
+
+.chart-table summary { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--brand); font-weight: 600; cursor: pointer; }
+.chart-table .table { max-width: 420px; }
+
+.hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.hbars li { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 4.5rem; align-items: center; gap: var(--space-3); min-height: 32px; }
+.hbar-label { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hbar-track { display: block; height: 12px; }
+.hbar-fill { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--brand); transform-origin: left; }
+.hbar-value { font-size: var(--text-sm); font-weight: 600; text-align: right; white-space: nowrap; }
+.hbar-value .muted { font-weight: 400; }
+
+@media (max-width: 47.99em) {
+  .hbars li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); }
+  .hbar-track { grid-column: 1 / -1; grid-row: 2; }
+  .hbar-value { grid-row: 1; grid-column: 2; }
+}
+
+@media (min-width: 48em) {
+  .column-bar { animation: rise-bar .5s var(--ease) both .1s; }
+  .hbar-fill { animation: grow .5s var(--ease) both .1s; }
+}
+@keyframes rise-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
